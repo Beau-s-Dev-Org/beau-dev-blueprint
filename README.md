@@ -38,9 +38,9 @@ and runs with `pull-requests: write`. Use the rollout script, which resolves
 the pin, sets the secrets/variables, and opens a PR with the caller stub:
 
 ```bash
-export OCR_LLM_URL='https://ollama.com/v1'
+export OCR_LLM_URL='https://openrouter.ai/api/v1'
 export OCR_LLM_AUTH_TOKEN='...'
-export OCR_LLM_MODEL='glm-5.2'
+export OCR_LLM_MODEL='openrouter/auto'
 # optional: OCR_LLM_URL_FALLBACK1 / OCR_LLM_AUTH_TOKEN_FALLBACK1 / OCR_LLM_MODEL_FALLBACK1, and _FALLBACK2
 scripts/rollout-ocr.sh owner/repo [owner/repo ...]
 ```
