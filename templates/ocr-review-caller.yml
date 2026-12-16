@@ -10,6 +10,9 @@
 #   variable  OCR_LLM_MODEL
 # Optional fallback backends: the same trio (plus optional
 # OCR_LLM_USE_ANTHROPIC_FALLBACKn variable) suffixed _FALLBACK1 / _FALLBACK2.
+# Optional backup reviewer token:
+#   secret    DEVIN_TRIGGER_TOKEN  (fine-grained PAT with Issues & PRs write
+#                                   so `/devin review` comments post as a user)
 # Full documentation is in the reusable workflow's header comment.
 #
 # Secrets are passed EXPLICITLY (no `secrets: inherit`) so the called workflow
@@ -50,6 +53,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  statuses: read
 
 jobs:
   ocr:
@@ -67,3 +71,4 @@ jobs:
       OCR_LLM_AUTH_TOKEN_FALLBACK1: ${{ secrets.OCR_LLM_AUTH_TOKEN_FALLBACK1 }}
       OCR_LLM_URL_FALLBACK2: ${{ secrets.OCR_LLM_URL_FALLBACK2 }}
       OCR_LLM_AUTH_TOKEN_FALLBACK2: ${{ secrets.OCR_LLM_AUTH_TOKEN_FALLBACK2 }}
+      DEVIN_TRIGGER_TOKEN: ${{ secrets.DEVIN_TRIGGER_TOKEN }}

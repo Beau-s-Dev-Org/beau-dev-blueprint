@@ -14,14 +14,18 @@ on:
   pull_request:
     paths:
       - '.github/workflows/ocr-review.yml'
+      - '.github/workflows/review.yml'
       - '.github/workflows/test.yml'
+      - 'templates/ocr-review-caller.yml'
       - 'scripts/**'
       - '.local-review-hold-paths'
   push:
     branches: [main]
     paths:
       - '.github/workflows/ocr-review.yml'
+      - '.github/workflows/review.yml'
       - '.github/workflows/test.yml'
+      - 'templates/ocr-review-caller.yml'
       - 'scripts/**'
       - '.local-review-hold-paths'
   workflow_dispatch:
@@ -62,6 +66,18 @@ jobs:
           }
           jq --version
 
+      - name: Require node
+        run: |
+          command -v node >/dev/null || {
+            echo "::error::node is not on PATH; the fallback-chain test runs github-script logic under Node."
+            exit 1
+          }
+          node -e 'process.exit(typeof fetch === "function" && Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' || {
+            echo "::error::node 18+ with global fetch is required; got $(node --version)."
+            exit 1
+          }
+          node --version
+
       # Both of this suite's dependencies, declared rather than assumed. The
       # script parses the workflow with PyYAML to extract the step it tests, and
       # the extracted step parses the result JSON with jq — ubuntu-latest ships
@@ -80,6 +96,9 @@ jobs:
 
       - name: OCR review time limits
         run: bash scripts/test-ocr-limits.sh
+
+      - name: OCR fallback chain (Devin -> Copilot)
+        run: bash scripts/test-ocr-fallback-chain.sh
 
       # Cross-family routing and the "clean" verdict for local review (BEA-591).
       # Uses only PyYAML, already installed above.
