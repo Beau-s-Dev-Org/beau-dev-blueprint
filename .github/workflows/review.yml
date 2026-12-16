@@ -10,6 +10,8 @@
 #   variable  OCR_LLM_MODEL
 # Optional fallbacks: the same trio suffixed _FALLBACK1 / _FALLBACK2, plus the
 # optional OCR_LLM_USE_ANTHROPIC_FALLBACKn variables.
+# Optional backup reviewer token:
+#   secret    DEVIN_TRIGGER_TOKEN  (PAT with Issues & PRs: Read/Write for `/devin review`)
 #
 # Secrets are passed explicitly (never `secrets: inherit`).
 
@@ -24,6 +26,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  statuses: read
 
 jobs:
   ocr:
@@ -41,3 +44,4 @@ jobs:
       OCR_LLM_AUTH_TOKEN_FALLBACK1: ${{ secrets.OCR_LLM_AUTH_TOKEN_FALLBACK1 }}
       OCR_LLM_URL_FALLBACK2: ${{ secrets.OCR_LLM_URL_FALLBACK2 }}
       OCR_LLM_AUTH_TOKEN_FALLBACK2: ${{ secrets.OCR_LLM_AUTH_TOKEN_FALLBACK2 }}
+      DEVIN_TRIGGER_TOKEN: ${{ secrets.DEVIN_TRIGGER_TOKEN }}

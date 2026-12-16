@@ -15,9 +15,11 @@
 # repo exposes only its OCR credentials to this workflow, and no reliance on
 # cross-repo vars-context semantics):
 #   inputs   llm_model (required), llm_model_fallback1/2,
-#            llm_use_anthropic_fallback1/2 ('true' only for Anthropic's API)
+#            llm_use_anthropic_fallback1/2 ('true' only for Anthropic's API),
+#            devin_fallback ('true'), copilot_fallback ('true')
 #   secrets  OCR_LLM_URL + OCR_LLM_AUTH_TOKEN (required),
-#            OCR_LLM_URL_FALLBACK1/2 + OCR_LLM_AUTH_TOKEN_FALLBACK1/2
+#            OCR_LLM_URL_FALLBACK1/2 + OCR_LLM_AUTH_TOKEN_FALLBACK1/2,
+#            DEVIN_TRIGGER_TOKEN (optional PAT for /devin review trigger)
 #
 # Fallback semantics: the OCR action has no native fallback, so the workflow
 # retries the whole review against each configured backup when the previous
@@ -113,12 +115,22 @@ on:
         required: false
         type: string
         default: '25'
+      devin_fallback:
+        description: >-
+          When no review attempt produces a complete review, trigger Devin
+          Review on the PR (via `/devin review`) as the primary backup before
+          falling back to Copilot. Advisory only: it never turns this check
+          green and is not an approval. Set to 'false' to skip Devin.
+        required: false
+        type: string
+        default: 'true'
       copilot_fallback:
         description: >-
-          When no review attempt produces a complete review, request a GitHub
-          Copilot code review on the PR as a BACKUP signal. Advisory only: it
-          never turns this check green and is not an approval. Set to 'false'
-          in a repo without Copilot code review.
+          When no review attempt produces a complete review and Devin backup
+          is disabled or does not pick up the head commit, request a GitHub
+          Copilot code review on the PR as a final BACKUP signal. Advisory only:
+          it never turns this check green and is not an approval. Set to
+          'false' in a repo without Copilot code review.
         required: false
         type: string
         default: 'true'
@@ -157,19 +169,25 @@ on:
         required: false
       OCR_LLM_AUTH_TOKEN_FALLBACK2:
         required: false
+      DEVIN_TRIGGER_TOKEN:
+        description: >-
+          Optional fine-grained PAT (Issues & Pull requests: Read/Write) for a
+          human GitHub account linked to Devin so `/devin review` comments are
+          accepted if Devin ignores `github-actions[bot]`. Defaults to GITHUB_TOKEN.
+        required: false
 
 jobs:
   code-review:
     runs-on: ubuntu-latest
     # Each review attempt has its own 85-minute step timeout, so a hung LLM
     # endpoint cannot consume the whole job budget; 285 covers three sequential
-    # attempts (3 × 85) plus a 30-minute reserve. The other eight steps (PR
+    # attempts (3 × 85) plus a 30-minute reserve. The other nine steps (PR
     # context, the limits check, two install cleanups, the completeness gate,
-    # the limits notice, the fail-gate and the Copilot step) each have their
-    # own timeout-minutes, summing to 22, so the reserve is enforced rather
-    # than assumed, leaves 8 minutes for runner setup and teardown, and the
-    # final fail-gate step still runs instead of being cancelled by the job
-    # timeout. Recheck this sum when any step budget changes.
+    # the limits notice, the fail-gate, the Devin backup step, and the Copilot
+    # step) each have their own timeout-minutes, summing to 25, so the reserve
+    # is enforced rather than assumed, leaves 5 minutes for runner setup and
+    # teardown, and the final fail-gate step still runs instead of being
+    # cancelled by the job timeout. Recheck this sum when any step budget changes.
     #
     # Nesting, enforced by "Check review time limits" for PRs that form at most
     # 8 review groups: the request timeout fits in the per-task deadline, and
@@ -191,11 +209,13 @@ jobs:
     # every consuming repo's stub and on repository defaults — under a
     # restrictive default the incomplete-review comment below would silently
     # degrade to a ::warning::, which is the failure mode this whole file is
-    # about. pull-requests: write is what `gh pr comment` needs; nothing here
-    # writes contents or touches issues.
+    # about. pull-requests: write is what `gh pr comment` needs; statuses: read
+    # lets the Devin backup step inspect "Devin Review" commit statuses; nothing
+    # here writes contents or touches issues.
     permissions:
       contents: read
       pull-requests: write
+      statuses: read
     # The secrets context is NOT available in step-level `if:` conditions
     # (only github/needs/strategy/matrix/job/runner/env/vars/steps/inputs are),
     # so "is this fallback configured?" is computed here in job env — where
@@ -1012,11 +1032,166 @@ jobs:
           echo "::error::No OCR review attempt succeeded (primary: ${PRIMARY_OUTCOME}, fallback1: ${FALLBACK1_OUTCOME}, fallback2: ${FALLBACK2_OUTCOME}). This reports the *step* outcomes, which cover every stage of the review action, not the LLM call alone — open the failing attempt's log and read its last error before assuming a backend outage."
           exit 1
 
+      - name: Request a Devin review as a backup (advisory only)
+        id: devin-backup
+        timeout-minutes: 3   # bounded, so the job's 30-minute reserve holds
+        # Primary backup before Copilot: triggers Devin via `/devin review`
+        # when no OCR attempt produced a complete review and Devin has not yet
+        # picked up the PR head commit. Polls commit statuses briefly and sets
+        # `picked_up=true` only when "Devin Review" enters pending/success, so
+        # Copilot runs only if Devin is disabled, errored, or did not respond.
+        #
+        # Every API failure here is a warning, never a job failure: this step
+        # must not mask or replace the real reason the job is red.
+        if: >-
+          !cancelled()
+          && steps.limits.outcome == 'success'
+          && inputs.devin_fallback != 'false'
+          && (
+            steps.completeness.outcome == 'failure'
+            || (
+              steps.ocr-primary.outcome != 'success'
+              && steps.ocr-fallback1.outcome != 'success'
+              && steps.ocr-fallback2.outcome != 'success'
+            )
+          )
+        uses: actions/github-script@v9
+        env:
+          # BEA-327: never interpolate a context value into a script body.
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          PARTIAL: ${{ steps.completeness.outcome == 'failure' && (steps.ocr-primary.outcome == 'success' || steps.ocr-fallback1.outcome == 'success' || steps.ocr-fallback2.outcome == 'success') }}
+          DEVIN_TRIGGER_TOKEN: ${{ secrets.DEVIN_TRIGGER_TOKEN }}
+        with:
+          script: |
+            core.setOutput("picked_up", "false");
+            const { owner, repo } = context.repo;
+            const prNumber = Number(process.env.PR_NUMBER);
+            if (!prNumber) {
+              core.info("No PR number in this event; nothing to do.");
+              return;
+            }
+            const getDevinStatus = async (sha) => {
+              const { data: combined } = await github.rest.repos.getCombinedStatusForRef({
+                owner, repo, ref: sha,
+              });
+              const statuses = Array.isArray(combined && combined.statuses) ? combined.statuses : [];
+              const entry = statuses.find(
+                (s) => String((s && s.context) || "").toLowerCase() === "devin review"
+              );
+              return entry ? { state: entry.state, description: String(entry.description || "") } : null;
+            };
+            const isSkippedDevinDescription = (desc) =>
+              /\bskip(?:ped)?\b|\bno credits\b|\btrial expired\b|\bdisabled\b|\bnot configured\b|\bquota\b/i.test(desc || "");
+            try {
+              const { data: pr } = await github.rest.pulls.get({
+                owner, repo, pull_number: prNumber,
+              });
+              const headSha = pr.head.sha;
+              const current = await getDevinStatus(headSha);
+              if (current) {
+                if (current.state === "pending") {
+                  core.info(`Devin Review is already pending on ${headSha}; not re-requesting.`);
+                  core.setOutput("picked_up", "true");
+                  return;
+                }
+                if (current.state === "success") {
+                  if (isSkippedDevinDescription(current.description)) {
+                    core.warning(`Devin Review reported success without reviewing (${current.description}); falling through to Copilot.`);
+                    return;
+                  }
+                  core.info(`Devin Review is already success on ${headSha}; not re-requesting.`);
+                  core.setOutput("picked_up", "true");
+                  return;
+                }
+                if (current.state === "failure" || current.state === "error") {
+                  core.warning(`Devin Review already reported ${current.state} on ${headSha}; falling through to Copilot.`);
+                  return;
+                }
+              }
+
+              const marker = `<!-- ocr-devin-backup:sha=${headSha} -->`;
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number: prNumber, per_page: 100,
+              });
+              const alreadyTriggered = comments.some((c) => {
+                if (!c.body || !c.body.startsWith(`/devin review\n${marker}`)) {
+                  return false;
+                }
+                const isBot = Boolean(c.user && c.user.type === "Bot");
+                const trustedAuthor = ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.author_association);
+                return isBot || trustedAuthor;
+              });
+              if (alreadyTriggered) {
+                core.info("Already requested Devin backup for this commit and no active status was found; falling through to Copilot.");
+                return;
+              }
+
+              const reason = process.env.PARTIAL === "true"
+                ? "OpenCodeReview finished only part of the files it selected"
+                : "no OpenCodeReview attempt succeeded";
+              const body = `/devin review\n${marker}\n🤖 **Devin backup review requested**: ${reason}. Triggering Devin as the primary fallback (Copilot will be requested only if Devin does not pick up this commit).\n\n**This is a backup, not an approval.** The OpenCodeReview check stays red.`;
+
+              const triggerToken = (process.env.DEVIN_TRIGGER_TOKEN || "").trim();
+              if (triggerToken) {
+                const apiBase = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
+                const res = await fetch(`${apiBase}/repos/${owner}/${repo}/issues/${prNumber}/comments`, {
+                  method: "POST",
+                  headers: {
+                    Authorization: `Bearer ${triggerToken}`,
+                    Accept: "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({ body }),
+                });
+                if (!res.ok) {
+                  const errText = await res.text().catch(() => "");
+                  core.warning(`Could not post Devin trigger comment with DEVIN_TRIGGER_TOKEN (HTTP ${res.status}): ${errText.slice(0, 200)}`);
+                  return;
+                }
+              } else {
+                await github.rest.issues.createComment({ owner, repo, issue_number: prNumber, body });
+              }
+
+              const rawInterval = Number(process.env.DEVIN_POLL_INTERVAL_MS);
+              const pollIntervalMs = Number.isFinite(rawInterval) && rawInterval > 0 ? rawInterval : 10000;
+              const rawMax = process.env.DEVIN_POLL_MAX_ATTEMPTS;
+              const parsedMax = rawMax !== undefined && rawMax !== "" ? Number(rawMax) : NaN;
+              const maxPolls = Number.isFinite(parsedMax) && parsedMax >= 0 ? parsedMax : 6;
+
+              for (let i = 0; i < maxPolls; i++) {
+                await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+                const next = await getDevinStatus(headSha);
+                if (!next) continue;
+                if (next.state === "pending") {
+                  core.info(`Devin Review picked up commit ${headSha} (state: pending).`);
+                  core.setOutput("picked_up", "true");
+                  return;
+                }
+                if (next.state === "success") {
+                  if (isSkippedDevinDescription(next.description)) {
+                    core.warning(`Devin Review reported success without reviewing (${next.description}); falling through to Copilot.`);
+                    return;
+                  }
+                  core.info(`Devin Review picked up commit ${headSha} (state: success).`);
+                  core.setOutput("picked_up", "true");
+                  return;
+                }
+                if (next.state === "failure" || next.state === "error") {
+                  core.warning(`Devin Review reported ${next.state} for commit ${headSha}; falling through to Copilot.`);
+                  return;
+                }
+              }
+              core.warning("Devin Review did not report pending/success within the wait window; falling through to Copilot.");
+            } catch (err) {
+              core.warning(`Devin backup step could not complete: ${err.message}`);
+            }
+
       - name: Request a Copilot review as a backup (advisory only)
         timeout-minutes: 5   # bounded, so the job's 30-minute reserve holds
-        # Runs when no attempt produced a COMPLETE review: every attempt
-        # failed, or the one that succeeded covered only some files. Ported
-        # from the per-repo workaround in beauzone/mac-mcp-server
+        # Runs when no attempt produced a COMPLETE review AND Devin backup is
+        # disabled or failed to pick up the head commit. Ported from the
+        # per-repo workaround in beauzone/mac-mcp-server
         # (ocr-fallback-copilot-review.yml) so every consuming repo gets it.
         #
         # BACKUP ONLY. The steps above have already failed this job, and
@@ -1032,6 +1207,7 @@ jobs:
           !cancelled()
           && steps.limits.outcome == 'success'
           && inputs.copilot_fallback != 'false'
+          && steps.devin-backup.outputs.picked_up != 'true'
           && (
             steps.completeness.outcome == 'failure'
             || (
@@ -1044,7 +1220,7 @@ jobs:
         env:
           # BEA-327: never interpolate a context value into a script body.
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
-          PARTIAL: ${{ steps.completeness.outcome == 'failure' }}
+          PARTIAL: ${{ steps.completeness.outcome == 'failure' && (steps.ocr-primary.outcome == 'success' || steps.ocr-fallback1.outcome == 'success' || steps.ocr-fallback2.outcome == 'success') }}
         with:
           script: |
             const { owner, repo } = context.repo;
