@@ -1,0 +1,63 @@
+# Orca PR Review (Primary) with OpenCodeReview Fallback — thin caller stub.
+#
+# Copy this file to .github/workflows/orca-review.yml in any repo (or run
+# scripts/rollout-ocr.sh, which stamps it for you). All Orca webhook logic,
+# completion-marker waiting, and OpenCodeReview fallback handling live in the
+# reusable workflow in Beau-s-Dev-Org/beau-dev-blueprint.
+#
+# Per-repo config (Settings -> Secrets and variables -> Actions):
+#   secret    ORCA_REVIEW_WEBHOOK_URL      URL from "Copy URL" on the Orca automation card
+#   secret    ORCA_REVIEW_WEBHOOK_SECRET   signing secret for the Orca webhook
+#   variable  ORCA_REVIEW_TRUSTED_AUTHORS  optional comma-separated GitHub logins
+#                                          whose marker comments count (default: repo owner
+#                                          or OWNER/MEMBER org association)
+#   variable  ORCA_REVIEW_TIMEOUT_MINUTES  optional wait deadline in minutes (1-75, default: 45)
+#
+# Fallback OpenCodeReview config (used automatically when Orca is unavailable,
+# INCOMPLETE, or times out):
+#   secret    OCR_LLM_URL                  secret    OCR_LLM_AUTH_TOKEN
+#   variable  OCR_LLM_MODEL
+# Optional fallback backends / tokens:
+#   OCR_LLM_URL_FALLBACK1/2, OCR_LLM_AUTH_TOKEN_FALLBACK1/2, OCR_LLM_MODEL_FALLBACK1/2,
+#   OCR_LLM_USE_ANTHROPIC_FALLBACK1/2, DEVIN_TRIGGER_TOKEN.
+#
+# Secrets are passed EXPLICITLY (no `secrets: inherit`) and the reusable workflow
+# is pinned to a full 40-char commit SHA (BEA-381).
+#
+# NOTE for manual copies: the SHA below is a placeholder. Either run
+# scripts/rollout-ocr.sh (which substitutes the real pin), or replace it with
+#   gh api repos/Beau-s-Dev-Org/beau-dev-blueprint/commits/main --jq .sha
+# keeping the trailing `# <version-or-date>` comment.
+
+name: Orca PR Review
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: read
+
+jobs:
+  orca:
+    uses: Beau-s-Dev-Org/beau-dev-blueprint/.github/workflows/orca-review.yml@0000000000000000000000000000000000000000  # 0000-00-00 placeholder — see NOTE above
+    with:
+      orca_timeout_minutes: ${{ vars.ORCA_REVIEW_TIMEOUT_MINUTES || '45' }}
+      orca_trusted_authors: ${{ vars.ORCA_REVIEW_TRUSTED_AUTHORS || '' }}
+      llm_model: ${{ vars.OCR_LLM_MODEL || '' }}
+      llm_model_fallback1: ${{ vars.OCR_LLM_MODEL_FALLBACK1 || '' }}
+      llm_use_anthropic_fallback1: ${{ vars.OCR_LLM_USE_ANTHROPIC_FALLBACK1 || 'false' }}
+      llm_model_fallback2: ${{ vars.OCR_LLM_MODEL_FALLBACK2 || '' }}
+      llm_use_anthropic_fallback2: ${{ vars.OCR_LLM_USE_ANTHROPIC_FALLBACK2 || 'false' }}
+    secrets:
+      ORCA_REVIEW_WEBHOOK_URL: ${{ secrets.ORCA_REVIEW_WEBHOOK_URL }}
+      ORCA_REVIEW_WEBHOOK_SECRET: ${{ secrets.ORCA_REVIEW_WEBHOOK_SECRET }}
+      OCR_LLM_URL: ${{ secrets.OCR_LLM_URL }}
+      OCR_LLM_AUTH_TOKEN: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
+      OCR_LLM_URL_FALLBACK1: ${{ secrets.OCR_LLM_URL_FALLBACK1 }}
+      OCR_LLM_AUTH_TOKEN_FALLBACK1: ${{ secrets.OCR_LLM_AUTH_TOKEN_FALLBACK1 }}
+      OCR_LLM_URL_FALLBACK2: ${{ secrets.OCR_LLM_URL_FALLBACK2 }}
+      OCR_LLM_AUTH_TOKEN_FALLBACK2: ${{ secrets.OCR_LLM_AUTH_TOKEN_FALLBACK2 }}
+      DEVIN_TRIGGER_TOKEN: ${{ secrets.DEVIN_TRIGGER_TOKEN }}

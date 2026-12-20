@@ -4,7 +4,8 @@
 
 Blueprint holds the **shared review and automation machinery every other repo depends on**:
 
-- `.github/workflows/ocr-review.yml` — the reusable OCR PR-review workflow. Consuming repos pin it by commit SHA and call it from a thin stub. **Review logic is edited here, not in the consumers.**
+- `.github/workflows/orca-review.yml` — the reusable **primary** Orca PR-review workflow (calls `ocr-review.yml` automatically on `INCOMPLETE`, timeout, or webhook error).
+- `.github/workflows/ocr-review.yml` — the reusable OpenCodeReview fallback and manual `/open-code-review` workflow. Consuming repos pin both caller stubs (`templates/orca-review-caller.yml`, `templates/ocr-review-caller.yml`) by commit SHA. **Review logic is edited here, not in the consumers.**
 - `CLAUDE-template.md` — a template for *consuming* projects. Not this repo's instructions; this file is.
 
 Consuming repos: `beauzone/marketing-as-code`, `mac-engine`, `mac-cli`, `mac-client`, `mac-contract`, `mac-mcp-server`, `mac-registry`.
@@ -36,6 +37,8 @@ A change here propagates to every consuming repo that pins it, so the blast radi
 Real round counts on substantial PRs in the consuming repos: 24 (marketing-as-code PR #224), 23 (BEA-374), 13 (BEA-413), 9 (BEA-304).
 
 **Repeated-patch discipline.** If the same function or region gets a fix in **two consecutive** review rounds, stop taking the next narrow fix: enumerate every state and input shape that code must handle, then make one change covering all of them. Nine of PR #224's 24 rounds re-patched the same ~30 lines, and a defect introduced by one of those patches survived an extra full round.
+
+**Severity triage and PR sizing.** Keep PRs focused and extract cross-cutting infrastructure early rather than letting diffs grow into multi-thousand-line monoliths. Once CI checks and primary Orca review (`CLEAN` / no unresolved P0–P1 findings) pass cleanly, do not push additional fix-loop commits for speculative low-severity hypotheticals or style nits — acknowledge or track non-blocking follow-ups separately instead of restarting full-PR bot scans.
 
 ## GitHub Actions conventions
 
