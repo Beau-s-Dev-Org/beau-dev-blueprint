@@ -1,25 +1,18 @@
-# OCR PR review for beau-dev-blueprint's own pull requests.
+# PR review for beau-dev-blueprint's own pull requests.
 #
-# This is the blueprint's local caller for the reusable workflow it publishes.
-# Consuming repos use templates/ocr-review-caller.yml, pinned to a commit SHA;
-# this repo calls the workflow by local path instead, so it always reviews with
-# the version on its own base branch and never needs a pin to itself.
-#
-# Config (Settings -> Secrets and variables -> Actions), same as any consumer:
-#   secret    OCR_LLM_URL          secret    OCR_LLM_AUTH_TOKEN
-#   variable  OCR_LLM_MODEL
-# Optional fallbacks: the same trio suffixed _FALLBACK1 / _FALLBACK2, plus the
-# optional OCR_LLM_USE_ANTHROPIC_FALLBACKn variables.
-# Optional backup reviewer token:
-#   secret    DEVIN_TRIGGER_TOKEN  (PAT with Issues & PRs: Read/Write for `/devin review`)
+# Primary reviewer: Orca PR Reviewer (`./.github/workflows/orca-review.yml`),
+# which calls OpenCodeReview (`./.github/workflows/ocr-review.yml`) as its
+# automatic fallback when Orca is unavailable, INCOMPLETE, or times out.
+# Manual override: `/open-code-review` or `@open-code-review` comment triggers
+# `ocr_manual` cleanly on demand without double-running on pushes.
 #
 # Secrets are passed explicitly (never `secrets: inherit`).
 
-name: OpenCodeReview PR Review
+name: PR Review (Orca Primary + OCR Fallback)
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   issue_comment:
     types: [created]
 
@@ -29,7 +22,42 @@ permissions:
   statuses: read
 
 jobs:
-  ocr:
+  orca:
+    if: github.event_name == 'pull_request_target'
+    uses: ./.github/workflows/orca-review.yml
+    with:
+      orca_timeout_minutes: ${{ vars.ORCA_REVIEW_TIMEOUT_MINUTES || '45' }}
+      orca_trusted_authors: ${{ vars.ORCA_REVIEW_TRUSTED_AUTHORS || '' }}
+      llm_model: ${{ vars.OCR_LLM_MODEL || '' }}
+      llm_model_fallback1: ${{ vars.OCR_LLM_MODEL_FALLBACK1 || '' }}
+      llm_use_anthropic_fallback1: ${{ vars.OCR_LLM_USE_ANTHROPIC_FALLBACK1 || 'false' }}
+      llm_model_fallback2: ${{ vars.OCR_LLM_MODEL_FALLBACK2 || '' }}
+      llm_use_anthropic_fallback2: ${{ vars.OCR_LLM_USE_ANTHROPIC_FALLBACK2 || 'false' }}
+    secrets:
+      ORCA_REVIEW_WEBHOOK_URL: ${{ secrets.ORCA_REVIEW_WEBHOOK_URL }}
+      ORCA_REVIEW_WEBHOOK_SECRET: ${{ secrets.ORCA_REVIEW_WEBHOOK_SECRET }}
+      OCR_LLM_URL: ${{ secrets.OCR_LLM_URL }}
+      OCR_LLM_AUTH_TOKEN: ${{ secrets.OCR_LLM_AUTH_TOKEN }}
+      OCR_LLM_URL_FALLBACK1: ${{ secrets.OCR_LLM_URL_FALLBACK1 }}
+      OCR_LLM_AUTH_TOKEN_FALLBACK1: ${{ secrets.OCR_LLM_AUTH_TOKEN_FALLBACK1 }}
+      OCR_LLM_URL_FALLBACK2: ${{ secrets.OCR_LLM_URL_FALLBACK2 }}
+      OCR_LLM_AUTH_TOKEN_FALLBACK2: ${{ secrets.OCR_LLM_AUTH_TOKEN_FALLBACK2 }}
+      DEVIN_TRIGGER_TOKEN: ${{ secrets.DEVIN_TRIGGER_TOKEN }}
+
+  ocr_manual:
+    if: >-
+      github.event_name == 'issue_comment'
+      && github.event.issue.pull_request
+      && github.event.comment.user.type != 'Bot'
+      && (
+        github.event.comment.author_association == 'MEMBER'
+        || github.event.comment.author_association == 'OWNER'
+        || github.event.comment.author_association == 'COLLABORATOR'
+      )
+      && (
+        startsWith(github.event.comment.body, '/open-code-review')
+        || startsWith(github.event.comment.body, '@open-code-review')
+      )
     uses: ./.github/workflows/ocr-review.yml
     with:
       llm_model: ${{ vars.OCR_LLM_MODEL }}

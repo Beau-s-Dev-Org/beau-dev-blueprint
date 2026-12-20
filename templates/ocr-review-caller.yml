@@ -1,9 +1,10 @@
-# OCR PR review — thin caller stub.
+# OpenCodeReview manual trigger — thin caller stub.
 #
-# Copy this file to .github/workflows/ocr-review.yml in any repo (or run
-# scripts/rollout-ocr.sh, which does it for you). All review logic lives in
-# the reusable workflow in Beau-s-Dev-Org/beau-dev-blueprint — this stub only
-# declares the triggers and forwards this repo's OCR config.
+# Automatic PR reviews run with Orca PR Reviewer as primary via
+# `.github/workflows/orca-review.yml` (templates/orca-review-caller.yml), which
+# invokes the reusable OpenCodeReview workflow automatically as its fallback.
+# This stub listens ONLY to manual `/open-code-review` / `@open-code-review`
+# comments so the two reviewers never both run automatically on the same push.
 #
 # Per-repo config required (Settings -> Secrets and variables -> Actions):
 #   secret    OCR_LLM_URL          secret    OCR_LLM_AUTH_TOKEN
@@ -13,22 +14,9 @@
 # Optional backup reviewer token:
 #   secret    DEVIN_TRIGGER_TOKEN  (fine-grained PAT with Issues & PRs write
 #                                   so `/devin review` comments post as a user)
-# Full documentation is in the reusable workflow's header comment.
+# Full documentation is in `.github/workflows/ocr-review.yml`.
 #
-# Secrets are passed EXPLICITLY (no `secrets: inherit`) so the called workflow
-# only ever sees the OCR credentials, never this repo's other secrets.
-#
-# The reusable workflow is pinned to a full commit SHA, not @main: a branch is
-# a mutable pointer, and this job forwards LLM credentials while holding
-# pull-requests: write, so a push to blueprint main would otherwise change
-# privileged code running here with no review in this repo (the BEA-381
-# rationale, and the tj-actions/changed-files precedent). Centralized updates
-# survive the pin because re-stamping every consuming repo is one command:
-# scripts/rollout-ocr.sh resolves the blueprint ref and rewrites this line.
-#
-# Job-level per-PR concurrency (cancel-in-progress) and the job and
-# per-attempt step timeouts are all defined in the reusable workflow (the
-# numbers live only there, so this comment cannot fall out of date again).
+# Secrets are passed EXPLICITLY (no `secrets: inherit`) and pinned to a full SHA.
 #
 # NOTE for manual copies: the SHA below is a placeholder. Either run
 # scripts/rollout-ocr.sh (which substitutes the real pin), or replace it with
@@ -37,16 +25,7 @@
 
 name: OpenCodeReview PR Review
 
-# pull_request_target (not pull_request) so secrets are available even for
-# PRs opened from forks. Safe because OCR only reads the diff and does not
-# execute any code from the PR (the reusable workflow checks out the trusted
-# base; PR head blobs are fetched as git objects only). synchronize
-# re-reviews on every new commit; the issue_comment trigger allows manual
-# /open-code-review re-runs (gated to MEMBER/OWNER/COLLABORATOR inside the
-# reusable workflow).
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
   issue_comment:
     types: [created]
 

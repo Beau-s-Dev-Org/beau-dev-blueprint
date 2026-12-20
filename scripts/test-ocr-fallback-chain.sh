@@ -42,8 +42,9 @@ assert caller_secrets.get("DEVIN_TRIGGER_TOKEN") == "${{ secrets.DEVIN_TRIGGER_T
 
 self_perms = self_caller.get("permissions") or {}
 assert self_perms.get("statuses") == "read", f"review.yml statuses permission missing: {self_perms}"
-self_secrets = next(iter(self_caller["jobs"].values())).get("secrets") or {}
-assert self_secrets.get("DEVIN_TRIGGER_TOKEN") == "${{ secrets.DEVIN_TRIGGER_TOKEN }}", self_secrets
+for jname, jbody in (self_caller.get("jobs") or {}).items():
+    j_secrets = jbody.get("secrets") or {}
+    assert j_secrets.get("DEVIN_TRIGGER_TOKEN") == "${{ secrets.DEVIN_TRIGGER_TOKEN }}", (jname, j_secrets)
 
 steps = job["steps"]
 devin_idx = next((i for i, s in enumerate(steps) if s.get("id") == "devin-backup"), None)

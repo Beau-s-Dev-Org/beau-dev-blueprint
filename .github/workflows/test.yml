@@ -13,18 +13,22 @@ name: Tests
 on:
   pull_request:
     paths:
+      - '.github/workflows/orca-review.yml'
       - '.github/workflows/ocr-review.yml'
       - '.github/workflows/review.yml'
       - '.github/workflows/test.yml'
+      - 'templates/orca-review-caller.yml'
       - 'templates/ocr-review-caller.yml'
       - 'scripts/**'
       - '.local-review-hold-paths'
   push:
     branches: [main]
     paths:
+      - '.github/workflows/orca-review.yml'
       - '.github/workflows/ocr-review.yml'
       - '.github/workflows/review.yml'
       - '.github/workflows/test.yml'
+      - 'templates/orca-review-caller.yml'
       - 'templates/ocr-review-caller.yml'
       - 'scripts/**'
       - '.local-review-hold-paths'
@@ -90,6 +94,9 @@ jobs:
       # run time, so a bad release breaks CI with no change here.
       - name: Install test dependencies
         run: python3 -m pip install --disable-pip-version-check -r scripts/requirements.txt
+
+      - name: Orca primary verdict & BEA-327 hygiene
+        run: bash scripts/test-orca-verdict.sh
 
       - name: OCR completeness gate
         run: bash scripts/test-ocr-completeness.sh
