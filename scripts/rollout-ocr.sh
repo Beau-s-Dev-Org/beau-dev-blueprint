@@ -15,9 +15,9 @@
 #   export ORCA_REVIEW_WEBHOOK_SECRET='...'
 #   # optional: ORCA_REVIEW_TRUSTED_AUTHORS, ORCA_REVIEW_TIMEOUT_MINUTES
 #   # Automatic fallback + manual `/open-code-review` (OCR):
-#   export OCR_LLM_URL='https://ollama.com/v1'
+#   export OCR_LLM_URL='https://openrouter.ai/api/v1'
 #   export OCR_LLM_AUTH_TOKEN='...'
-#   export OCR_LLM_MODEL='glm-5.2'
+#   export OCR_LLM_MODEL='openrouter/auto'
 #   # optional fallbacks: OCR_LLM_URL_FALLBACK1/2, OCR_LLM_AUTH_TOKEN_FALLBACK1/2,
 #   # OCR_LLM_MODEL_FALLBACK1/2, OCR_LLM_USE_ANTHROPIC_FALLBACK1/2, DEVIN_TRIGGER_TOKEN
 #   scripts/rollout-ocr.sh Beau-s-Dev-Org/Traidient beauzone/video-grabber-src ...
